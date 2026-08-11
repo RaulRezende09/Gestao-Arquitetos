@@ -1,0 +1,184 @@
+# Gestão de Projetos Arquitetônicos
+
+MVP de um sistema de gestão de projetos para escritórios de arquitetura, estilo Trello simplificado: quadro Kanban por projeto, etapas com prazos e dependências, recálculo automático de atrasos e notificações.
+
+## Stack
+
+- **Backend:** Python 3.12+ / FastAPI / SQLAlchemy 2.x / Alembic / Pydantic v2
+- **Auth:** JWT (python-jose) + bcrypt (passlib), access token de 30 min + refresh token de 7 dias
+- **Banco:** PostgreSQL
+- **Frontend:** HTML5 + CSS puro + Vue 3 (via CDN, sem build) — abre direto no navegador ou servido estaticamente
+- **Deploy:** Docker + Docker Compose (self-hosted) ou free tiers (ver seção Deploy)
+
+## Estrutura do projeto
+
+```
+Gestao-Arquitetos/
+  backend/
+    app/
+      main.py            # app FastAPI, CORS, rate limit, inclusão dos routers
+      models.py           # modelos SQLAlchemy (Usuario, Projeto, Etapa, Notificacao, RefreshToken)
+      schemas.py           # schemas Pydantic (entrada/saída da API)
+      crud.py              # acesso a dados + regra de recálculo de prazos
+      auth.py              # login, emissão/rotação de tokens
+      dependencies.py      # usuário autenticado, isolamento multi-tenant
+      database.py          # engine/sessão SQLAlchemy
+      core/
+        config.py          # settings (variáveis de ambiente)
+        security.py        # hash de senha, criação/validação de JWT
+        limiter.py          # rate limiting (slowapi)
+      routers/
+        auth.py             # registro, login, refresh, logout, /me
+        projetos.py          # CRUD de projetos
+        etapas.py             # CRUD de etapas + mover status + filtros
+        notificacoes.py        # listar / marcar notificação como lida
+    alembic/                    # migrations
+    schema.sql                   # DDL gerado a partir da migration (referência)
+    requirements.txt
+    Dockerfile
+    .env.example
+  frontend/
+    index.html            # SPA (Vue 3 via CDN)
+    css/style.css
+    js/
+      api.js               # cliente HTTP, tokens JWT, renovação automática
+      auth.js              # login/registro/logout
+      projetos.js           # CRUD de projetos
+      etapas.js              # CRUD de etapas, status, notificações
+      kanban.js               # app Vue: login, dashboard, quadro Kanban
+  docker-compose.yml
+  .env.example              # variáveis usadas pelo docker-compose.yml
+  README.md
+  MANUAL_USUARIO.md
+```
+
+## Como rodar localmente
+
+### Opção 1 — Docker Compose (recomendado, 1 comando)
+
+Sobe PostgreSQL, backend (aplicando as migrations automaticamente) e o frontend servido por Nginx.
+
+```bash
+cp .env.example .env
+# edite o .env e troque SECRET_KEY por um valor aleatório antes de usar em produção
+docker compose up --build
+```
+
+- API: http://localhost:8000 (documentação interativa em http://localhost:8000/docs)
+- Frontend: http://localhost:8080
+- PostgreSQL: localhost:5432 (usuário/senha definidos no `.env`)
+
+### Opção 2 — Manual (sem Docker)
+
+Requer Python 3.12+ e um PostgreSQL rodando localmente.
+
+```bash
+# 1. Banco de dados
+createdb gestao_arquitetos   # ou crie via psql/pgAdmin
+
+# 2. Backend
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env
+# edite .env com a DATABASE_URL do seu Postgres local
+
+alembic upgrade head            # cria as tabelas
+uvicorn app.main:app --reload --port 8000
+
+# 3. Frontend (em outro terminal, na raiz do projeto)
+cd frontend
+python3 -m http.server 5500
+# abra http://localhost:5500 no navegador
+```
+
+O frontend também funciona abrindo `frontend/index.html` **diretamente no navegador** (duplo clique), sem servidor — o backend já está configurado para aceitar essa origem (`file://`) no CORS. Se a API não estiver em `http://localhost:8000`, ajuste a constante `window.API_BASE_URL` no topo do `frontend/index.html`.
+
+## Variáveis de ambiente (`backend/.env`)
+
+| Variável | Descrição | Padrão |
+|---|---|---|
+| `DATABASE_URL` | String de conexão SQLAlchemy do PostgreSQL | `postgresql+psycopg2://gestao_user:gestao_pass@localhost:5432/gestao_arquitetos` |
+| `SECRET_KEY` | Chave usada para assinar os JWT — **troque em produção** | — |
+| `ALGORITHM` | Algoritmo de assinatura do JWT | `HS256` |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Validade do access token | `30` |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | Validade do refresh token | `7` |
+| `CORS_ORIGINS` | Origens do frontend autorizadas (separadas por vírgula) | inclui `null` (arquivo local) e `localhost:5500`/`8080` |
+| `ENVIRONMENT` | `development` ou `production` | `development` |
+
+Gere uma `SECRET_KEY` forte com:
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(64))"
+```
+
+## Migrations (Alembic)
+
+```bash
+cd backend
+alembic upgrade head              # aplica todas as migrations pendentes
+alembic revision --autogenerate -m "descrição"   # gera uma nova migration a partir dos models
+alembic downgrade -1              # desfaz a última migration
+```
+
+O arquivo `backend/schema.sql` contém o DDL equivalente (gerado com `alembic upgrade head --sql`), útil como referência ou para aplicar manualmente via `psql`.
+
+## Documentação da API
+
+Com o backend rodando, a documentação interativa (Swagger UI) fica em `http://localhost:8000/docs`, e o schema OpenAPI em `/openapi.json`.
+
+Principais endpoints:
+
+| Método | Rota | Descrição |
+|---|---|---|
+| POST | `/auth/registro` | Criar conta |
+| POST | `/auth/login` | Login (retorna access + refresh token) |
+| POST | `/auth/refresh` | Renova o access token (rotaciona o refresh token) |
+| POST | `/auth/logout` | Revoga o refresh token |
+| GET | `/auth/me` | Dados do usuário autenticado |
+| GET/POST | `/projetos` | Listar / criar projetos (apenas os seus) |
+| GET/PUT/DELETE | `/projetos/{id}` | Detalhe / editar / excluir projeto |
+| GET/POST | `/projetos/{id}/etapas` | Listar (com filtros `status`, `responsavel_id`, `busca`) / criar etapas |
+| GET/PUT/DELETE | `/etapas/{id}` | Detalhe / editar / excluir etapa |
+| PATCH | `/etapas/{id}/status` | Mover etapa entre colunas do Kanban |
+| GET | `/notificacoes` | Listar notificações (filtro `apenas_nao_lidas`) |
+| PATCH | `/notificacoes/{id}/lida` | Marcar notificação como lida |
+
+## Segurança implementada
+
+- Senhas com hash bcrypt (nunca armazenadas em texto puro)
+- JWT com access token de curta duração (30 min) + refresh token (7 dias), armazenado no banco para permitir revogação (logout) e rotacionado a cada uso
+- CORS restrito às origens configuradas em `CORS_ORIGINS`
+- Validação de toda entrada/saída da API via Pydantic v2
+- Rate limiting básico (slowapi) em login/registro/refresh, para dificultar brute-force
+- Isolamento multi-tenant: todo acesso a projeto/etapa verifica se o usuário é dono ou membro (403/404 caso contrário)
+- Tokens armazenados em `localStorage` no frontend — mitigação de XSS: toda renderização usa interpolação de texto do Vue (`{{ }}`), que escapa HTML automaticamente; o código nunca usa `v-html` com dados vindos da API
+
+## Regras de negócio: prazos e dependências
+
+- Etapas podem depender de outra etapa do mesmo projeto (`dependencia_etapa_id`)
+- Sempre que uma etapa é detectada como atrasada — automaticamente (prazo `data_fim` vencido e não concluída) ou manualmente (arrastar card para "Atrasado"/editar prazo) — o atraso em dias é calculado e propagado para todas as etapas dependentes downstream, empurrando `data_inicio`/`data_fim` na mesma proporção e marcando-as como atrasadas também
+- Etapas já concluídas nunca são alteradas pela cascata
+- Notificações de "prazo próximo" (3 dias antes do vencimento) e "atraso" são geradas para o responsável de cada etapa afetada
+
+## Deploy gratuito (sem custo)
+
+Sugestão de arquitetura 100% free tier:
+
+1. **Banco de dados:** [Supabase](https://supabase.com) (PostgreSQL free tier) ou [Render](https://render.com) (Postgres free)
+2. **Backend:** [Render.com](https://render.com) (Web Service free tier) ou [Fly.io](https://fly.io) — aponte `DATABASE_URL` para o Postgres acima e configure as demais variáveis de ambiente da tabela acima. O `Dockerfile` em `backend/` já está pronto para esses serviços (eles detectam e buildam automaticamente).
+3. **Frontend:** [Netlify](https://netlify.com), [Vercel](https://vercel.com) ou [Cloudflare Pages](https://pages.cloudflare.com) — aponte para a pasta `frontend/` (sem build step). Depois do deploy, edite `window.API_BASE_URL` em `frontend/index.html` para a URL pública do backend.
+4. **HTTPS:** automático em todas as opções acima (Let's Encrypt gerenciado pela plataforma).
+
+Depois do deploy, atualize `CORS_ORIGINS` no backend com a URL final do frontend.
+
+## Testes manuais
+
+Veja o checklist completo em [`MANUAL_USUARIO.md`](MANUAL_USUARIO.md#roteiro-de-testes-manuais).
+
+## Limitações conhecidas do MVP
+
+- Sem paginação nas listagens (adequado para o volume esperado de um escritório pequeno/médio)
+- Sem exportação para CSV/PDF
+- Sem papel de `admin` com permissões diferenciadas implementadas na API (o campo existe no modelo para evolução futura)
+- Sem testes automatizados (apenas testes manuais, conforme escopo do MVP)
