@@ -200,6 +200,10 @@ def criar_notificacao(
     return notificacao
 
 
+def get_notificacao(db: Session, notificacao_id: int) -> models.Notificacao | None:
+    return db.get(models.Notificacao, notificacao_id)
+
+
 def listar_notificacoes(db: Session, usuario_id: int, apenas_nao_lidas: bool = False) -> list[models.Notificacao]:
     stmt = select(models.Notificacao).where(models.Notificacao.usuario_id == usuario_id)
     if apenas_nao_lidas:
@@ -303,3 +307,29 @@ def verificar_e_atualizar_atrasos(db: Session, projeto_id: int) -> None:
         db.add(etapa)
         db.flush()
         recalcular_e_propagar_atraso(db, etapa, data_fim_anterior)
+
+
+DIAS_ALERTA_PRAZO_PROXIMO = 3
+
+
+def verificar_prazos_proximos(db: Session, projeto_id: int) -> None:
+    """Notifica o responsável de etapas cujo prazo vence nos próximos N dias
+    (e que ainda não foram concluídas nem estão atrasadas)."""
+    hoje = date.today()
+    limite = hoje + timedelta(days=DIAS_ALERTA_PRAZO_PROXIMO)
+    stmt = select(models.Etapa).where(
+        models.Etapa.projeto_id == projeto_id,
+        models.Etapa.data_fim.is_not(None),
+        models.Etapa.data_fim >= hoje,
+        models.Etapa.data_fim <= limite,
+        models.Etapa.responsavel_id.is_not(None),
+        models.Etapa.status.not_in([models.StatusEtapa.concluido, models.StatusEtapa.atrasado]),
+    )
+    for etapa in db.scalars(stmt).all():
+        criar_notificacao(
+            db,
+            usuario_id=etapa.responsavel_id,
+            mensagem=f"A etapa '{etapa.titulo}' vence em breve: {etapa.data_fim.strftime('%d/%m/%Y')}.",
+            tipo="prazo_proximo",
+            etapa_id=etapa.id,
+        )

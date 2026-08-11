@@ -41,6 +41,7 @@ def listar_etapas(
     busca: str | None = Query(default=None, description="Busca por título da etapa"),
 ) -> list[schemas.EtapaOut]:
     crud.verificar_e_atualizar_atrasos(db, projeto.id)
+    crud.verificar_prazos_proximos(db, projeto.id)
     etapas = crud.listar_etapas_do_projeto(db, projeto.id, status=status_filtro, responsavel_id=responsavel_id, busca=busca)
     return [schemas.EtapaOut.model_validate(e) for e in etapas]
 

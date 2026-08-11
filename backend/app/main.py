@@ -7,7 +7,7 @@ from slowapi.middleware import SlowAPIMiddleware
 
 from app.core.config import settings
 from app.core.limiter import limiter
-from app.routers import auth, etapas, projetos
+from app.routers import auth, etapas, notificacoes, projetos
 
 app = FastAPI(
     title="Gestão de Projetos Arquitetônicos",
@@ -33,6 +33,7 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(projetos.router)
 app.include_router(etapas.router)
+app.include_router(notificacoes.router)
 
 
 @app.get("/", tags=["Status"])
