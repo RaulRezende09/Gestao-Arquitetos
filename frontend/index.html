@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gestão de Projetos Arquitetônicos</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="app">
+
+    <!-- Notificações de erro / sucesso -->
+    <div class="toast-container">
+      <div v-if="erro" class="toast toast-erro">{{ erro }}</div>
+      <div v-if="sucesso" class="toast toast-sucesso">{{ sucesso }}</div>
+    </div>
+
+    <!-- Cabeçalho (somente quando autenticado) -->
+    <header v-if="usuario" class="header">
+      <div class="header-titulo" @click="voltarDashboard" role="button">
+        🏛️ Gestão de Projetos Arquitetônicos
+      </div>
+      <div class="header-acoes">
+        <div class="notificacoes-wrapper">
+          <button class="btn-icone" @click="toggleNotificacoes" title="Notificações">
+            🔔
+            <span v-if="notificacoesNaoLidas > 0" class="badge">{{ notificacoesNaoLidas }}</span>
+          </button>
+          <div v-if="notificacoesAbertas" class="dropdown-notificacoes">
+            <div class="dropdown-titulo">Notificações</div>
+            <div v-if="notificacoes.length === 0" class="dropdown-vazio">Nenhuma notificação</div>
+            <div
+              v-for="n in notificacoes"
+              :key="n.id"
+              class="notificacao-item"
+              :class="{ 'notificacao-lida': n.lida }"
+              @click="marcarLida(n)"
+            >
+              <span class="notificacao-tipo" :class="'tipo-' + n.tipo">{{ n.tipo === 'atraso' ? '⚠️' : '⏰' }}</span>
+              <span>{{ n.mensagem }}</span>
+            </div>
+          </div>
+        </div>
+        <span class="usuario-nome">{{ usuario.nome }}</span>
+        <button class="btn btn-secundario" @click="fazerLogout">Sair</button>
+      </div>
+    </header>
+
+    <main class="conteudo">
+
+      <!-- ===== TELA DE LOGIN ===== -->
+      <section v-if="view === 'login'" class="tela-auth">
+        <form class="card card-auth" @submit.prevent="fazerLogin">
+          <h1>Entrar</h1>
+          <p class="subtitulo">Gestão de Projetos Arquitetônicos</p>
+          <label>Email</label>
+          <input type="email" v-model="loginForm.email" required placeholder="voce@escritorio.com" />
+          <label>Senha</label>
+          <input type="password" v-model="loginForm.senha" required placeholder="••••••••" />
+          <button type="submit" class="btn btn-primario" :disabled="carregando">
+            {{ carregando ? 'Entrando...' : 'Entrar' }}
+          </button>
+          <p class="link-alternar">
+            Ainda não tem conta?
+            <a href="#" @click.prevent="view = 'registro'">Criar conta</a>
+          </p>
+        </form>
+      </section>
+
+      <!-- ===== TELA DE REGISTRO ===== -->
+      <section v-else-if="view === 'registro'" class="tela-auth">
+        <form class="card card-auth" @submit.prevent="fazerRegistro">
+          <h1>Criar conta</h1>
+          <label>Nome</label>
+          <input type="text" v-model="registroForm.nome" required placeholder="Seu nome completo" />
+          <label>Email</label>
+          <input type="email" v-model="registroForm.email" required placeholder="voce@escritorio.com" />
+          <label>Senha</label>
+          <input type="password" v-model="registroForm.senha" required minlength="8" placeholder="mínimo 8 caracteres" />
+          <button type="submit" class="btn btn-primario" :disabled="carregando">
+            {{ carregando ? 'Criando...' : 'Criar conta' }}
+          </button>
+          <p class="link-alternar">
+            Já tem conta?
+            <a href="#" @click.prevent="view = 'login'">Entrar</a>
+          </p>
+        </form>
+      </section>
+
+      <!-- ===== DASHBOARD (LISTA DE PROJETOS) ===== -->
+      <section v-else-if="view === 'dashboard'" class="tela-dashboard">
+        <div class="dashboard-topo">
+          <h1>Meus Projetos</h1>
+          <button class="btn btn-primario" @click="abrirModalNovoProjeto">+ Novo Projeto</button>
+        </div>
+
+        <div v-if="projetos.length === 0" class="vazio">
+          Nenhum projeto ainda. Clique em "+ Novo Projeto" para começar.
+        </div>
+
+        <div class="grid-projetos">
+          <div v-for="p in projetos" :key="p.id" class="card card-projeto" @click="abrirProjeto(p)">
+            <div class="card-projeto-topo">
+              <h3>{{ p.nome }}</h3>
+              <div class="card-projeto-acoes" @click.stop>
+                <button class="btn-icone" title="Editar" @click="abrirModalEditarProjeto(p)">✏️</button>
+                <button class="btn-icone" title="Excluir" @click="excluirProjetoConfirma(p)">🗑️</button>
+              </div>
+            </div>
+            <p v-if="p.descricao" class="card-projeto-descricao">{{ p.descricao }}</p>
+            <p v-if="p.cliente_nome" class="card-projeto-cliente">Cliente: {{ p.cliente_nome }}</p>
+            <p class="card-projeto-dono">Dono: {{ p.dono.nome }}</p>
+            <p v-if="p.membros.length" class="card-projeto-membros">{{ p.membros.length }} membro(s)</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== QUADRO KANBAN DO PROJETO ===== -->
+      <section v-else-if="view === 'projeto' && projetoAtual" class="tela-projeto">
+        <div class="projeto-topo">
+          <div>
+            <button class="btn btn-link" @click="voltarDashboard">← Voltar</button>
+            <h1>{{ projetoAtual.nome }}</h1>
+            <p v-if="projetoAtual.cliente_nome" class="subtitulo">Cliente: {{ projetoAtual.cliente_nome }}</p>
+          </div>
+          <button class="btn btn-primario" @click="abrirModalNovaEtapa">+ Nova Etapa</button>
+        </div>
+
+        <!-- Filtros -->
+        <div class="filtros">
+          <select v-model="filtros.status" @change="aplicarFiltros">
+            <option value="">Todos os status</option>
+            <option v-for="c in colunas" :key="c.chave" :value="c.chave">{{ c.titulo }}</option>
+          </select>
+          <select v-model="filtros.responsavel_id" @change="aplicarFiltros">
+            <option value="">Todos os responsáveis</option>
+            <option v-for="m in membrosDoProjeto" :key="m.id" :value="m.id">{{ m.nome }}</option>
+          </select>
+          <input
+            type="text"
+            v-model="filtros.busca"
+            @keyup.enter="aplicarFiltros"
+            placeholder="Buscar por título da etapa..."
+          />
+          <button class="btn btn-secundario" @click="aplicarFiltros">Filtrar</button>
+          <button class="btn btn-link" @click="limparFiltros">Limpar</button>
+        </div>
+
+        <!-- Colunas Kanban -->
+        <div class="board">
+          <div
+            v-for="col in colunas"
+            :key="col.chave"
+            class="coluna"
+            :class="{ 'coluna-hover': colunaEmHover === col.chave }"
+            @dragover.prevent
+            @dragenter.prevent="onDragEnterColuna(col.chave)"
+            @drop="onDrop(col.chave)"
+          >
+            <div class="coluna-titulo">
+              {{ col.titulo }}
+              <span class="coluna-contador">{{ etapasPorColuna(col.chave).length }}</span>
+            </div>
+            <div class="coluna-cards">
+              <div
+                v-for="etapa in etapasPorColuna(col.chave)"
+                :key="etapa.id"
+                class="cartao-etapa"
+                :class="'cartao-' + etapa.status"
+                draggable="true"
+                @dragstart="onDragStart(etapa)"
+                @click="abrirModalEditarEtapa(etapa)"
+              >
+                <div class="cartao-titulo">{{ etapa.titulo }}</div>
+                <div class="cartao-info">👤 {{ nomeResponsavel(etapa) }}</div>
+                <div class="cartao-info">📅 {{ formatarData(etapa.data_fim) }}</div>
+                <button class="btn-icone cartao-excluir" title="Excluir etapa" @click.stop="excluirEtapaConfirma(etapa)">🗑️</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ===== MODAL: CRIAR/EDITAR PROJETO ===== -->
+    <div v-if="modalProjetoAberto" class="modal-overlay" @click.self="fecharModalProjeto">
+      <form class="modal card" @submit.prevent="salvarProjeto">
+        <h2>{{ projetoEditandoId ? 'Editar Projeto' : 'Novo Projeto' }}</h2>
+        <label>Nome do projeto</label>
+        <input type="text" v-model="projetoForm.nome" required placeholder="Ex: Residência Alto da Serra" />
+        <label>Descrição</label>
+        <textarea v-model="projetoForm.descricao" rows="3" placeholder="Detalhes do projeto..."></textarea>
+        <label>Nome do cliente</label>
+        <input type="text" v-model="projetoForm.cliente_nome" placeholder="Ex: João da Silva" />
+        <label>Email do cliente</label>
+        <input type="email" v-model="projetoForm.cliente_email" placeholder="cliente@email.com" />
+        <label>Membros da equipe (emails separados por vírgula)</label>
+        <input type="text" v-model="projetoForm.membros_emails_texto" placeholder="ana@escritorio.com, bruno@escritorio.com" />
+        <div class="modal-acoes">
+          <button type="button" class="btn btn-secundario" @click="fecharModalProjeto">Cancelar</button>
+          <button type="submit" class="btn btn-primario">Salvar</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- ===== MODAL: CRIAR/EDITAR ETAPA ===== -->
+    <div v-if="modalEtapaAberto" class="modal-overlay" @click.self="fecharModalEtapa">
+      <form class="modal card" @submit.prevent="salvarEtapa">
+        <h2>{{ etapaEditandoId ? 'Editar Etapa' : 'Nova Etapa' }}</h2>
+        <label>Título</label>
+        <input type="text" v-model="etapaForm.titulo" required placeholder="Ex: Projeto Executivo" />
+        <label>Descrição</label>
+        <textarea v-model="etapaForm.descricao" rows="2" placeholder="Detalhes da etapa..."></textarea>
+        <div class="form-linha">
+          <div>
+            <label>Data início</label>
+            <input type="date" v-model="etapaForm.data_inicio" />
+          </div>
+          <div>
+            <label>Data fim (prazo)</label>
+            <input type="date" v-model="etapaForm.data_fim" />
+          </div>
+        </div>
+        <label>Responsável</label>
+        <select v-model="etapaForm.responsavel_id">
+          <option value="">Sem responsável</option>
+          <option v-for="m in membrosDoProjeto" :key="m.id" :value="m.id">{{ m.nome }}</option>
+        </select>
+        <label>Depende da etapa</label>
+        <select v-model="etapaForm.dependencia_etapa_id">
+          <option value="">Nenhuma dependência</option>
+          <option v-for="e in etapasDisponiveisParaDependencia" :key="e.id" :value="e.id">{{ e.titulo }}</option>
+        </select>
+        <label>Ordem</label>
+        <input type="number" v-model="etapaForm.ordem" min="0" />
+        <div class="modal-acoes">
+          <button type="button" class="btn btn-secundario" @click="fecharModalEtapa">Cancelar</button>
+          <button type="submit" class="btn btn-primario">Salvar</button>
+        </div>
+      </form>
+    </div>
+
+  </div>
+
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script>
+    // Ajuste esta URL para onde a API estiver rodando (veja README para deploy).
+    window.API_BASE_URL = 'http://localhost:8000';
+  </script>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/projetos.js"></script>
+  <script src="js/etapas.js"></script>
+  <script src="js/kanban.js"></script>
+</body>
+</html>

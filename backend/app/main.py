@@ -22,7 +22,10 @@ app.add_middleware(SlowAPIMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
-    allow_credentials=True,
+    # Sem cookies/sessão: o JWT viaja no header Authorization, então não precisamos
+    # de allow_credentials=True (o que também nos permite aceitar a origem "null",
+    # usada pelo navegador quando o frontend é aberto direto como arquivo local).
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
