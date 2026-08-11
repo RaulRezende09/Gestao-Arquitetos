@@ -244,8 +244,17 @@
 
   <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
   <script>
-    // Ajuste esta URL para onde a API estiver rodando (veja README para deploy).
-    window.API_BASE_URL = 'http://localhost:8000';
+    // Detecta automaticamente a API quando publicado via render.yaml (Blueprint).
+    // Se você renomear os serviços no render.yaml, ajuste os hostnames abaixo.
+    // Em qualquer outro caso (local, outro host de deploy), edite API_BASE_URL manualmente.
+    (function () {
+      var host = window.location.hostname;
+      if (host === 'gestao-arquitetos-frontend.onrender.com') {
+        window.API_BASE_URL = 'https://gestao-arquitetos-backend.onrender.com';
+      } else {
+        window.API_BASE_URL = 'http://localhost:8000';
+      }
+    })();
   </script>
   <script src="js/api.js"></script>
   <script src="js/auth.js"></script>

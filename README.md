@@ -163,14 +163,27 @@ Principais endpoints:
 
 ## Deploy gratuito (sem custo)
 
-Sugestão de arquitetura 100% free tier:
+### Render.com (recomendado — via Blueprint, 1 clique)
 
-1. **Banco de dados:** [Supabase](https://supabase.com) (PostgreSQL free tier) ou [Render](https://render.com) (Postgres free)
-2. **Backend:** [Render.com](https://render.com) (Web Service free tier) ou [Fly.io](https://fly.io) — aponte `DATABASE_URL` para o Postgres acima e configure as demais variáveis de ambiente da tabela acima. O `Dockerfile` em `backend/` já está pronto para esses serviços (eles detectam e buildam automaticamente).
+O repositório já inclui um `render.yaml` que provisiona os três recursos de uma vez: banco Postgres, backend (Docker) e frontend (site estático), todos no free tier.
+
+1. Crie uma conta em [render.com](https://render.com) e conecte sua conta do GitHub.
+2. No dashboard, clique em **New > Blueprint**, selecione o repositório `RaulRezende09/Gestao-Arquitetos` e confirme. O Render lê o `render.yaml` e mostra os 3 recursos a criar (`gestao-arquitetos-backend`, `gestao-arquitetos-frontend`, `gestao-arquitetos-db`) — clique em **Apply**.
+3. O Render provisiona o banco, builda a imagem Docker do backend (rodando `alembic upgrade head` automaticamente a cada deploy) e publica o frontend estático. A primeira build leva alguns minutos.
+4. `SECRET_KEY` é gerada automaticamente pelo Render (`generateValue: true`) e `DATABASE_URL` é preenchida automaticamente a partir do banco criado — não precisa configurar nada manualmente.
+5. O frontend (`frontend/index.html`) já detecta sozinho a URL do backend quando publicado em `gestao-arquitetos-frontend.onrender.com` (ver `window.API_BASE_URL` no final do arquivo). **Se o Render sufixar os nomes dos serviços** (porque já existem globalmente, ex. `gestao-arquitetos-backend-ab12`), você precisa:
+   - Atualizar `CORS_ORIGINS` no serviço `gestao-arquitetos-backend` (aba *Environment*) com a URL real do frontend;
+   - Atualizar o `host`/`API_BASE_URL` em `frontend/index.html` com a URL real do backend, commitar e dar push (o Render redeploya automaticamente).
+6. Acesse a URL do serviço `gestao-arquitetos-frontend` — pronto, o sistema está no ar com HTTPS automático.
+
+> Free tier do Render: os serviços web "dormem" após um período de inatividade e o banco free tem prazo de expiração — confira as condições atuais em [render.com/pricing](https://render.com/pricing) antes de usar em produção real.
+
+### Alternativa manual (outras plataformas)
+
+1. **Banco de dados:** [Supabase](https://supabase.com) (PostgreSQL free tier) — copie a *Connection String* e use como `DATABASE_URL` (o backend já normaliza `postgres://`/`postgresql://` para o driver correto).
+2. **Backend:** [Fly.io](https://fly.io) ou qualquer serviço que suporte Docker — use `backend/Dockerfile`, configure as variáveis de ambiente da tabela acima.
 3. **Frontend:** [Netlify](https://netlify.com), [Vercel](https://vercel.com) ou [Cloudflare Pages](https://pages.cloudflare.com) — aponte para a pasta `frontend/` (sem build step). Depois do deploy, edite `window.API_BASE_URL` em `frontend/index.html` para a URL pública do backend.
-4. **HTTPS:** automático em todas as opções acima (Let's Encrypt gerenciado pela plataforma).
-
-Depois do deploy, atualize `CORS_ORIGINS` no backend com a URL final do frontend.
+4. Atualize `CORS_ORIGINS` no backend com a URL final do frontend.
 
 ## Testes manuais
 
