@@ -50,3 +50,16 @@ def get_projeto_autorizado(projeto_id: int, db: DbSession, usuario: CurrentUser)
 
 
 ProjetoAutorizado = Annotated[models.Projeto, Depends(get_projeto_autorizado)]
+
+
+def get_etapa_autorizada(etapa_id: int, db: DbSession, usuario: CurrentUser) -> models.Etapa:
+    """Busca a etapa e garante isolamento multi-tenant via o projeto ao qual ela pertence."""
+    etapa = crud.get_etapa(db, etapa_id)
+    if etapa is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Etapa não encontrada")
+    if not crud.usuario_tem_acesso_projeto(usuario, etapa.projeto):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Sem acesso a esta etapa")
+    return etapa
+
+
+EtapaAutorizada = Annotated[models.Etapa, Depends(get_etapa_autorizada)]
