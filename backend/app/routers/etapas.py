@@ -40,6 +40,7 @@ def listar_etapas(
     responsavel_id: int | None = Query(default=None),
     busca: str | None = Query(default=None, description="Busca por título da etapa"),
 ) -> list[schemas.EtapaOut]:
+    crud.verificar_e_atualizar_atrasos(db, projeto.id)
     etapas = crud.listar_etapas_do_projeto(db, projeto.id, status=status_filtro, responsavel_id=responsavel_id, busca=busca)
     return [schemas.EtapaOut.model_validate(e) for e in etapas]
 
@@ -52,13 +53,17 @@ def obter_etapa(etapa: EtapaAutorizada) -> schemas.EtapaOut:
 @router.put("/etapas/{etapa_id}", response_model=schemas.EtapaOut)
 def editar_etapa(dados: schemas.EtapaUpdate, etapa: EtapaAutorizada, db: DbSession) -> schemas.EtapaOut:
     _validar_referencias(db, etapa.projeto_id, dados, etapa_id=etapa.id)
+    data_fim_anterior = etapa.data_fim
     etapa_atualizada = crud.atualizar_etapa(db, etapa, dados)
+    crud.recalcular_e_propagar_atraso(db, etapa_atualizada, data_fim_anterior)
     return schemas.EtapaOut.model_validate(etapa_atualizada)
 
 
 @router.patch("/etapas/{etapa_id}/status", response_model=schemas.EtapaOut)
 def mover_status_etapa(dados: schemas.EtapaMoveStatus, etapa: EtapaAutorizada, db: DbSession) -> schemas.EtapaOut:
+    data_fim_anterior = etapa.data_fim
     etapa_atualizada = crud.atualizar_etapa(db, etapa, schemas.EtapaUpdate(status=dados.status))
+    crud.recalcular_e_propagar_atraso(db, etapa_atualizada, data_fim_anterior)
     return schemas.EtapaOut.model_validate(etapa_atualizada)
 
 

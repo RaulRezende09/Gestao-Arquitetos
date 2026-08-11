@@ -1,5 +1,5 @@
 """Funções de acesso a dados (consultas e persistência) usadas pelos routers."""
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -213,3 +213,93 @@ def marcar_notificacao_lida(db: Session, notificacao: models.Notificacao) -> mod
     db.commit()
     db.refresh(notificacao)
     return notificacao
+
+
+# ---------- Recálculo de prazos por dependência (etapas downstream) ----------
+
+
+def _notificar_atraso(db: Session, etapa: models.Etapa) -> None:
+    if etapa.responsavel_id is None:
+        return
+    prazo = etapa.data_fim.strftime("%d/%m/%Y") if etapa.data_fim else "sem prazo definido"
+    criar_notificacao(
+        db,
+        usuario_id=etapa.responsavel_id,
+        mensagem=f"A etapa '{etapa.titulo}' está atrasada. Novo prazo: {prazo}.",
+        tipo="atraso",
+        etapa_id=etapa.id,
+    )
+
+
+def _propagar_atraso_downstream(db: Session, etapa_id: int, atraso_dias: int, visitados: set[int]) -> None:
+    """Empurra data_inicio/data_fim das etapas dependentes diretas (e suas próprias
+    dependentes, recursivamente) em `atraso_dias`, marcando-as como atrasadas.
+    Etapas já concluídas não são alteradas nem propagam o atraso adiante.
+    """
+    for dependente in etapas_dependentes_diretas(db, etapa_id):
+        if dependente.id in visitados or dependente.status == models.StatusEtapa.concluido:
+            continue
+        visitados.add(dependente.id)
+
+        if dependente.data_inicio:
+            dependente.data_inicio = dependente.data_inicio + timedelta(days=atraso_dias)
+        if dependente.data_fim:
+            dependente.data_fim = dependente.data_fim + timedelta(days=atraso_dias)
+        dependente.status = models.StatusEtapa.atrasado
+        db.add(dependente)
+        db.flush()
+
+        _notificar_atraso(db, dependente)
+        _propagar_atraso_downstream(db, dependente.id, atraso_dias, visitados)
+
+
+def recalcular_e_propagar_atraso(db: Session, etapa: models.Etapa, data_fim_anterior: date | None) -> None:
+    """Se a etapa está (ou passou a estar) atrasada, calcula o atraso em dias e propaga
+    para as etapas dependentes downstream, aumentando seus prazos proporcionalmente.
+
+    O atraso é calculado como:
+    - a diferença entre o novo data_fim e o data_fim anterior, quando o prazo da
+      própria etapa foi adiado explicitamente; ou
+    - a diferença entre hoje e o data_fim, quando a etapa é apenas marcada/detectada
+      como atrasada sem alteração explícita de prazo (ex.: arrastar card no Kanban).
+    """
+    if etapa.status != models.StatusEtapa.atrasado:
+        return
+
+    hoje = date.today()
+    if data_fim_anterior and etapa.data_fim and etapa.data_fim > data_fim_anterior:
+        atraso_dias = (etapa.data_fim - data_fim_anterior).days
+    elif etapa.data_fim:
+        atraso_dias = max(0, (hoje - etapa.data_fim).days)
+    else:
+        atraso_dias = 0
+
+    _notificar_atraso(db, etapa)
+
+    if atraso_dias <= 0:
+        db.commit()
+        return
+
+    _propagar_atraso_downstream(db, etapa.id, atraso_dias, visitados={etapa.id})
+    db.commit()
+
+
+def verificar_e_atualizar_atrasos(db: Session, projeto_id: int) -> None:
+    """Detecta automaticamente etapas cujo prazo (data_fim) já passou e ainda não
+    foram concluídas, marca-as como atrasadas e dispara o recálculo em cascata.
+    Chamado sempre que as etapas de um projeto são listadas/consultadas.
+    """
+    hoje = date.today()
+    stmt = select(models.Etapa).where(
+        models.Etapa.projeto_id == projeto_id,
+        models.Etapa.data_fim.is_not(None),
+        models.Etapa.data_fim < hoje,
+        models.Etapa.status.not_in([models.StatusEtapa.concluido, models.StatusEtapa.atrasado]),
+    )
+    etapas_vencidas = list(db.scalars(stmt).all())
+    for etapa in etapas_vencidas:
+        data_fim_anterior = etapa.data_fim
+        etapa.status = models.StatusEtapa.atrasado
+        db.add(etapa)
+        db.flush()
+        recalcular_e_propagar_atraso(db, etapa, data_fim_anterior)
