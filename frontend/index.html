@@ -244,15 +244,19 @@
 
   <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
   <script>
-    // Detecta automaticamente a API quando publicado via render.yaml (Blueprint).
-    // Se você renomear os serviços no render.yaml, ajuste os hostnames abaixo.
-    // Em qualquer outro caso (local, outro host de deploy), edite API_BASE_URL manualmente.
+    // Detecta automaticamente onde está a API, conforme o tipo de deploy:
+    //  - localhost/127.0.0.1 (dev local): http://localhost:8000
+    //  - hostnames do render.yaml (Blueprint no Render): backend .onrender.com correspondente
+    //  - qualquer outro domínio (deploy self-hosted atrás do Caddy, ex. Oracle Cloud + DuckDNS):
+    //    mesma origem + prefixo /api (ver Caddyfile), sem precisar editar nada aqui
     (function () {
       var host = window.location.hostname;
-      if (host === 'gestao-arquitetos-frontend.onrender.com') {
+      if (host === 'localhost' || host === '127.0.0.1' || host === '') {
+        window.API_BASE_URL = 'http://localhost:8000';
+      } else if (host === 'gestao-arquitetos-frontend.onrender.com') {
         window.API_BASE_URL = 'https://gestao-arquitetos-backend.onrender.com';
       } else {
-        window.API_BASE_URL = 'http://localhost:8000';
+        window.API_BASE_URL = window.location.origin + '/api';
       }
     })();
   </script>

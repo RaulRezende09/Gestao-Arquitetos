@@ -178,6 +178,38 @@ O repositório já inclui um `render.yaml` que provisiona os três recursos de u
 
 > Free tier do Render: os serviços web "dormem" após um período de inatividade e o banco free tem prazo de expiração — confira as condições atuais em [render.com/pricing](https://render.com/pricing) antes de usar em produção real.
 
+### Oracle Cloud "Always Free" + DuckDNS + Caddy (self-hosted, sem prazo de validade)
+
+Alternativa para quem quer hospedagem gratuita **sem data de expiração** (diferente do free tier do Render/Railway, que tem prazo). Usa uma VM sempre-gratuita da Oracle Cloud rodando o `docker-compose.prod.yml` deste repositório, com HTTPS automático via [Caddy](https://caddyserver.com).
+
+Já está tudo preparado no repositório:
+- `docker-compose.prod.yml` — sobe banco + backend + frontend + Caddy (proxy reverso com HTTPS automático), sem expor Postgres/backend/frontend diretamente — só o Caddy fica exposto (portas 80/443)
+- `Caddyfile` — roteia `/api/*` para o backend (removendo o prefixo) e o restante para o frontend, tudo na mesma origem (sem precisar configurar CORS entre domínios)
+- `frontend/index.html` já detecta esse cenário sozinho e usa `same-origin + /api` como `API_BASE_URL` automaticamente
+
+O que só você consegue fazer (contas e configurações fora deste repositório):
+
+1. **Criar a VM:** conta na [Oracle Cloud](https://www.oracle.com/cloud/free/) → **Create a VM instance** → escolha a forma "Always Free" (Ampere A1, ARM) → Ubuntu → crie/anote um IP público (reserve-o como *fixo*, não efêmero, para não mudar depois).
+2. **Abrir as portas:** no console da Oracle, libere 80 e 443 na *Security List/NSG* da VPC **e** no firewall do próprio Ubuntu (`sudo ufw allow 80,443/tcp` ou `iptables`, dependendo da imagem).
+3. **Domínio grátis:** crie uma conta em [duckdns.org](https://www.duckdns.org), gere um subdomínio (ex. `seuescritorio.duckdns.org`) e aponte para o IP público da VM. O DuckDNS oferece um script simples para manter o IP atualizado caso ele mude.
+4. **Instalar Docker na VM** (via SSH):
+   ```bash
+   curl -fsSL https://get.docker.com | sudo sh
+   sudo usermod -aG docker $USER && newgrp docker
+   ```
+5. **Subir o projeto:**
+   ```bash
+   git clone https://github.com/RaulRezende09/Gestao-Arquitetos.git
+   cd Gestao-Arquitetos
+   cp .env.example .env
+   # edite o .env: DOMINIO=seuescritorio.duckdns.org, SECRET_KEY (gere uma forte),
+   # e troque as senhas do Postgres
+   docker compose -f docker-compose.prod.yml up -d --build
+   ```
+6. Acesse `https://seuescritorio.duckdns.org` — o Caddy emite o certificado HTTPS automaticamente na primeira requisição.
+
+> Diferente do Render, aqui não há sono automático nem expiração — mas você é responsável pela manutenção do servidor (atualizações do SO, monitoramento, backup do volume `postgres_data`).
+
 ### Alternativa manual (outras plataformas)
 
 1. **Banco de dados:** [Supabase](https://supabase.com) (PostgreSQL free tier) — copie a *Connection String* e use como `DATABASE_URL` (o backend já normaliza `postgres://`/`postgresql://` para o driver correto).

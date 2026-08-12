@@ -1,0 +1,74 @@
+# Compose para deploy self-hosted (ex.: VM Oracle Cloud "Always Free").
+# Diferenças em relação ao docker-compose.yml (uso local):
+#   - db e frontend não expõem portas direto ao host (só à rede interna)
+#   - um serviço "caddy" na frente, com HTTPS automático via Let's Encrypt
+#   - exige DOMINIO e SECRET_KEY definidos no .env (falha rápido se faltar)
+#
+# Uso na VM:
+#   cp .env.example .env   # edite DOMINIO, SECRET_KEY e as senhas do banco
+#   docker compose -f docker-compose.prod.yml up -d --build
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-gestao_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gestao_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-gestao_arquitetos}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gestao_user}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: "postgresql+psycopg2://${POSTGRES_USER:-gestao_user}:${POSTGRES_PASSWORD:-gestao_pass}@db:5432/${POSTGRES_DB:-gestao_arquitetos}"
+      SECRET_KEY: "${SECRET_KEY:?defina SECRET_KEY no .env, veja README para gerar uma}"
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: 30
+      REFRESH_TOKEN_EXPIRE_DAYS: 7
+      # Same-origin via Caddy (/api/*), mas mantemos CORS explícito por segurança extra.
+      CORS_ORIGINS: "https://${DOMINIO:?defina DOMINIO no .env, ex seuescritorio.duckdns.org}"
+      ENVIRONMENT: production
+    expose:
+      - "8000"
+
+  frontend:
+    image: nginx:alpine
+    restart: unless-stopped
+    depends_on:
+      - backend
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+    expose:
+      - "80"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - frontend
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMINIO: "${DOMINIO:?defina DOMINIO no .env, ex seuescritorio.duckdns.org}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:

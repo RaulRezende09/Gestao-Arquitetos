@@ -1,0 +1,19 @@
+# Proxy reverso com HTTPS automático (Let's Encrypt) para o deploy self-hosted
+# (ex.: VM da Oracle Cloud + domínio gratuito do DuckDNS).
+#
+# {$DOMINIO} é lido da variável de ambiente DOMINIO (definida no .env),
+# ex.: DOMINIO=seuescritorio.duckdns.org
+#
+# Tudo em /api/* vai para o backend (com o prefixo removido); o resto
+# (frontend) é servido normalmente, na mesma origem — sem precisar de CORS
+# nem de um segundo subdomínio.
+
+{$DOMINIO} {
+	handle_path /api/* {
+		reverse_proxy backend:8000
+	}
+
+	handle {
+		reverse_proxy frontend:80
+	}
+}
