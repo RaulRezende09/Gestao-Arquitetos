@@ -163,24 +163,9 @@ Principais endpoints:
 
 ## Deploy gratuito (sem custo)
 
-### Render.com (recomendado — via Blueprint, 1 clique)
+### Oracle Cloud "Always Free" + DuckDNS + Caddy (recomendado — self-hosted, sem prazo de validade)
 
-O repositório já inclui um `render.yaml` que provisiona os três recursos de uma vez: banco Postgres, backend (Docker) e frontend (site estático), todos no free tier.
-
-1. Crie uma conta em [render.com](https://render.com) e conecte sua conta do GitHub.
-2. No dashboard, clique em **New > Blueprint**, selecione o repositório `RaulRezende09/Gestao-Arquitetos` e confirme. O Render lê o `render.yaml` e mostra os 3 recursos a criar (`gestao-arquitetos-backend`, `gestao-arquitetos-frontend`, `gestao-arquitetos-db`) — clique em **Apply**.
-3. O Render provisiona o banco, builda a imagem Docker do backend (rodando `alembic upgrade head` automaticamente a cada deploy) e publica o frontend estático. A primeira build leva alguns minutos.
-4. `SECRET_KEY` é gerada automaticamente pelo Render (`generateValue: true`) e `DATABASE_URL` é preenchida automaticamente a partir do banco criado — não precisa configurar nada manualmente.
-5. O frontend (`frontend/index.html`) já detecta sozinho a URL do backend quando publicado em `gestao-arquitetos-frontend.onrender.com` (ver `window.API_BASE_URL` no final do arquivo). **Se o Render sufixar os nomes dos serviços** (porque já existem globalmente, ex. `gestao-arquitetos-backend-ab12`), você precisa:
-   - Atualizar `CORS_ORIGINS` no serviço `gestao-arquitetos-backend` (aba *Environment*) com a URL real do frontend;
-   - Atualizar o `host`/`API_BASE_URL` em `frontend/index.html` com a URL real do backend, commitar e dar push (o Render redeploya automaticamente).
-6. Acesse a URL do serviço `gestao-arquitetos-frontend` — pronto, o sistema está no ar com HTTPS automático.
-
-> Free tier do Render: os serviços web "dormem" após um período de inatividade e o banco free tem prazo de expiração — confira as condições atuais em [render.com/pricing](https://render.com/pricing) antes de usar em produção real.
-
-### Oracle Cloud "Always Free" + DuckDNS + Caddy (self-hosted, sem prazo de validade)
-
-Alternativa para quem quer hospedagem gratuita **sem data de expiração** (diferente do free tier do Render/Railway, que tem prazo). Usa uma VM sempre-gratuita da Oracle Cloud rodando o `docker-compose.prod.yml` deste repositório, com HTTPS automático via [Caddy](https://caddyserver.com).
+Hospedagem gratuita **sem data de expiração** (diferente do free tier de plataformas como Render/Railway, que tem prazo e/ou serviços que "dormem"). Usa uma VM sempre-gratuita da Oracle Cloud rodando o `docker-compose.prod.yml` deste repositório, com HTTPS automático via [Caddy](https://caddyserver.com). **É a forma como este projeto está hospedado atualmente.**
 
 Já está tudo preparado no repositório:
 - `docker-compose.prod.yml` — sobe banco + backend + frontend + Caddy (proxy reverso com HTTPS automático), sem expor Postgres/backend/frontend diretamente — só o Caddy fica exposto (portas 80/443)
@@ -208,12 +193,14 @@ O que só você consegue fazer (contas e configurações fora deste repositório
    ```
 6. Acesse `https://seuescritorio.duckdns.org` — o Caddy emite o certificado HTTPS automaticamente na primeira requisição.
 
-> Diferente do Render, aqui não há sono automático nem expiração — mas você é responsável pela manutenção do servidor (atualizações do SO, monitoramento, backup do volume `postgres_data`).
+> Aqui não há sono automático nem expiração de recursos — mas você é responsável pela manutenção do servidor (atualizações do SO, monitoramento, backup do volume `postgres_data`).
 
-### Alternativa manual (outras plataformas)
+### Alternativas (plataformas gerenciadas com free tier)
 
-1. **Banco de dados:** [Supabase](https://supabase.com) (PostgreSQL free tier) — copie a *Connection String* e use como `DATABASE_URL` (o backend já normaliza `postgres://`/`postgresql://` para o driver correto).
-2. **Backend:** [Fly.io](https://fly.io) ou qualquer serviço que suporte Docker — use `backend/Dockerfile`, configure as variáveis de ambiente da tabela acima.
+Sem servidor para administrar, mas com prazos/limites de free tier que valem a pena conferir antes de usar em produção real:
+
+1. **Banco de dados:** [Supabase](https://supabase.com) ou [Neon](https://neon.tech) (PostgreSQL free tier) — copie a *Connection String* e use como `DATABASE_URL` (o backend já normaliza `postgres://`/`postgresql://` para o driver correto).
+2. **Backend:** [Render.com](https://render.com) ou [Fly.io](https://fly.io) — qualquer serviço que suporte Docker; use `backend/Dockerfile` e configure as variáveis de ambiente da tabela acima.
 3. **Frontend:** [Netlify](https://netlify.com), [Vercel](https://vercel.com) ou [Cloudflare Pages](https://pages.cloudflare.com) — aponte para a pasta `frontend/` (sem build step). Depois do deploy, edite `window.API_BASE_URL` em `frontend/index.html` para a URL pública do backend.
 4. Atualize `CORS_ORIGINS` no backend com a URL final do frontend.
 
